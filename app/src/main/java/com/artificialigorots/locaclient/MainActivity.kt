@@ -15,7 +15,10 @@ import androidx.compose.ui.Modifier
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.artificialigorots.locaclient.ui.screens.CameraScreen
 import com.artificialigorots.locaclient.ui.screens.DashboardScreen
+import com.artificialigorots.locaclient.ui.screens.RecommendationsScreen
+import com.artificialigorots.locaclient.ui.screens.ResultScreen
 import com.artificialigorots.locaclient.ui.theme.LOCATheme
 
 class MainActivity : ComponentActivity() {
@@ -37,6 +40,7 @@ class MainActivity : ComponentActivity() {
 fun AppScaffold() {
     val navController = rememberNavController()
 
+
     Scaffold(
         floatingActionButtonPosition = FabPosition.Center,
         floatingActionButton = {
@@ -45,7 +49,7 @@ fun AppScaffold() {
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary
             ) {
-                Text("Scan") // change to screen sa ui.screens latr
+                Text("Scan") // better button latr nalang
             }
         }
     ) { innerPadding ->
@@ -55,11 +59,27 @@ fun AppScaffold() {
             modifier = Modifier.padding(innerPadding)
         ) {
             composable("home") {
-                DashboardScreen(innerPadding)
+                DashboardScreen(
+                    innerPadding = innerPadding,
+                    onResultsClick = { navController.navigate("results") },
+                    onRecommendationsClick = { navController.navigate("recommendations") }
+
+                )
             }
-            composable("camera") { Text("Camera Screen") }
-            composable("results") { Text("Results Screen") }
-            composable("recommendations") { Text("Recommendations") }
+            composable("camera") {
+                CameraScreen(
+                    onAnalyzeClicked = { imageUri ->
+                        navController.navigate("results")
+                        // this should be passed to yolo model pag nandon na OR filter muna?
+                    }
+                )
+            }
+            composable("results") {
+                ResultScreen(innerPadding = innerPadding)
+            }
+            composable("recommendations") {
+                RecommendationsScreen(innerPadding = innerPadding)
+            }
         }
 
     }

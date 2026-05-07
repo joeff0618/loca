@@ -1,8 +1,8 @@
 package com.artificialigorots.locaclient.ui.screens
 
-import android.text.Layout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,11 +12,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun DashboardScreen(innerPadding: PaddingValues) {
+fun DashboardScreen(
+    innerPadding: PaddingValues,
+    onRecommendationsClick: () -> Unit,
+    onResultsClick: () -> Unit
+) {
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -88,9 +94,12 @@ fun DashboardScreen(innerPadding: PaddingValues) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // left
+            // left - report
             Card(
-                modifier = Modifier.weight(1f).height(64.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(64.dp)
+                    .clickable { onResultsClick() },
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -98,13 +107,24 @@ fun DashboardScreen(innerPadding: PaddingValues) {
                 }
             }
 
-            // right
+            // right - reco
             Card(
-                modifier = Modifier.weight(1f).height(64.dp),
-                shape = RoundedCornerShape(12.dp)
+                modifier = Modifier
+                    .weight(1f)
+                    .height(64.dp)
+                    .clickable { onRecommendationsClick() },
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                )
             ) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Recommendations", textAlign = TextAlign.Center)
+                    Text(
+                        text = "Recommendations",
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
