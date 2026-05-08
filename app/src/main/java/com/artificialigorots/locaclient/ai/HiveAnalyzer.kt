@@ -2,6 +2,7 @@ package com.artificialigorots.locaclient.ai
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.util.Log
 import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.support.common.FileUtil
 import java.nio.ByteBuffer
@@ -47,6 +48,8 @@ class HiveAnalyzer(context: Context) {
             val modelBuffer = FileUtil.loadMappedFile(context, "best_float32.tflite")
             val options = Interpreter.Options().apply { numThreads = 2 }
             interpreter = Interpreter(modelBuffer, options)
+            val outputShape = interpreter?.getOutputTensor(0)?.shape()
+            Log.d("HiveAnalyzer", "Model loaded. Output shape: ${outputShape?.contentToString()}")
             println("Model successfully loaded")
         } catch (e: Exception) {
             println("Error loading model: ${e.message}")
@@ -73,20 +76,52 @@ class HiveAnalyzer(context: Context) {
             }
         }
 
-        val output = Array(1) { Array(8) { FloatArray(8400) } }
+        // Y
+        val outputTensor = interpreter?.getOutputTensor(0)
+        val shape = outputTensor?.shape() ?: intArrayOf(1, 8, 8400)
+        
+        val isTransposed = shape[1] > shape[2] // e.g. [1, 8400, 8]
+        val numAnchors = if (isTransposed) shape[1] else shape[2]
+        val numFeatures = if (isTransposed) shape[2] else shape[1]
+
+        val output = Array(1) { Array(shape[1]) { FloatArray(shape[2]) } }
         interpreter?.run(byteBuffer, output)
 
-        val confidenceThreshold = 0.40f
+        val confidenceThreshold = 0.25f
         val iouThreshold = 0.45f
         val allDetections = mutableListOf<Detection>()
+        var globalMaxConf = 0f
 
-        for (i in 0 until 8400) {
-            val cappedConf = output[0][4][i]
-            val eggsConf = output[0][5][i]
-            val larvesConf = output[0][6][i]
-            val otherConf = output[0][7][i]
+        for (i in 0 until numAnchors) {
+            val cx: Float; val cy: Float; val w: Float; val h: Float
+            val cappedConf: Float; val eggsConf: Float; val larvesConf: Float; val otherConf: Float
+
+            if (isTransposed) {
+                cx = output[0][i][0]; cy = output[0][i][1]; w = output[0][i][2]; h = output[0][i][3]
+                if (numFeatures == 9) {
+                    val objConf = output[0][i][4]
+                    cappedConf = output[0][i][5] * objConf
+                    eggsConf = output[0][i][6] * objConf
+                    larvesConf = output[0][i][7] * objConf
+                    otherConf = output[0][i][8] * objConf
+                } else {
+                    cappedConf = output[0][i][4]; eggsConf = output[0][i][5]; larvesConf = output[0][i][6]; otherConf = output[0][i][7]
+                }
+            } else {
+                cx = output[0][0][i]; cy = output[0][1][i]; w = output[0][2][i]; h = output[0][3][i]
+                if (numFeatures == 9) {
+                    val objConf = output[0][4][i]
+                    cappedConf = output[0][5][i] * objConf
+                    eggsConf = output[0][6][i] * objConf
+                    larvesConf = output[0][7][i] * objConf
+                    otherConf = output[0][8][i] * objConf
+                } else {
+                    cappedConf = output[0][4][i]; eggsConf = output[0][5][i]; larvesConf = output[0][6][i]; otherConf = output[0][7][i]
+                }
+            }
 
             val maxConf = maxOf(cappedConf, eggsConf, larvesConf, otherConf)
+            if (maxConf > globalMaxConf) globalMaxConf = maxConf
 
             if (maxConf > confidenceThreshold) {
                 val classId = when (maxConf) {
@@ -95,13 +130,12 @@ class HiveAnalyzer(context: Context) {
                     larvesConf -> 2
                     else -> 3
                 }
-                val cx = output[0][0][i]
-                val cy = output[0][1][i]
-                val w = output[0][2][i]
-                val h = output[0][3][i]
+                Log.d("HiveAnalyzer", "Detection found: classId=$classId, conf=$maxConf at index $i")
                 allDetections.add(Detection(cx, cy, w, h, maxConf, classId))
             }
         }
+
+        Log.d("HiveAnalyzer", "Total detections before NMS: ${allDetections.size}, Global Max Conf: $globalMaxConf")
 
         allDetections.sortByDescending { it.confidence }
         val finalDetections = mutableListOf<Detection>()
@@ -121,6 +155,7 @@ class HiveAnalyzer(context: Context) {
             when (det.classId) { 0 -> cappedCount++; 1 -> eggsCount++; 2 -> larvaeCount++; 3 -> otherCount++ }
         }
 
+        Log.d("HiveAnalyzer", "Final counts: Capped=$cappedCount, Eggs=$eggsCount, Larvae=$larvaeCount, Other=$otherCount")
         return AnalysisResult(cappedCount, eggsCount, larvaeCount, otherCount)
     }
 

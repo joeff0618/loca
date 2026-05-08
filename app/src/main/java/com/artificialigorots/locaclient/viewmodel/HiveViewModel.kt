@@ -6,6 +6,7 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.artificialigorots.locaclient.ai.AnalysisResult
@@ -38,14 +39,17 @@ class HiveViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun analyzeImage(uri: Uri) {
+        Log.d("HiveViewModel", "Analyzing image: $uri")
         _scanState.value = ScanState.Analyzing
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val bitmap = uriToBitmap(uri)
                 if (bitmap != null) {
+                    Log.d("HiveViewModel", "Bitmap loaded: ${bitmap.width}x${bitmap.height}")
                     val finalResults = analyzer.analyzeImage(bitmap)
                     if (finalResults != null) {
+                        Log.d("HiveViewModel", "Analysis success: $finalResults")
                         // Save image and result
                         val imagePath = ImageStorageHelper.saveImage(getApplication(), bitmap)
                         if (imagePath != null) {
@@ -55,8 +59,7 @@ class HiveViewModel(application: Application) : AndroidViewModel(application) {
                                 cappedCount = finalResults.cappedCount,
                                 eggsCount = finalResults.eggsCount,
                                 larvaeCount = finalResults.larvaeCount,
-                                otherCount = finalResults.otherCount,
-                                totalBroodArea = finalResults.totalBroodArea
+                                otherCount = finalResults.otherCount
                             )
                             repository.insert(record)
                         }

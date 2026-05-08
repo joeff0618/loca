@@ -41,8 +41,7 @@ class ScanDaoTest {
             cappedCount = 10,
             eggsCount = 5,
             larvaeCount = 2,
-            otherCount = 1,
-            totalBroodArea = 0.0
+            otherCount = 1
         )
         scanDao.insertScan(scan)
         val allScans = scanDao.getAllScans().first()

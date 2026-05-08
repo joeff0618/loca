@@ -6,7 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.artificialigorots.locaclient.data.model.ScanRecord
 
-@Database(entities = [ScanRecord::class], version = 1, exportSchema = false)
+@Database(entities = [ScanRecord::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun scanDao(): ScanDao
 
