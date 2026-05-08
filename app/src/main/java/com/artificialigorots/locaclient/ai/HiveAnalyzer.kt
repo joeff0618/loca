@@ -12,7 +12,6 @@ data class Detection(
     val cx: Float, val cy: Float, val w: Float, val h: Float,
     val confidence: Float, val classId: Int
 )
-
 data class AnalysisResult(
     val cappedCount: Int,
     val eggsCount: Int,
