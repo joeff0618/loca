@@ -17,11 +17,10 @@ data class AnalysisResult(
     val cappedCount: Int,
     val eggsCount: Int,
     val larvaeCount: Int,
-    val otherCount: Int,
-    val totalBroodArea: Double
+    val otherCount: Int
 ) {
     override fun toString(): String {
-        return "Scan Complete\nCapped: $cappedCount\nEggs: $eggsCount\nLarvae: $larvaeCount\nOther: $otherCount\nBrood Area: ${"%.2f".format(totalBroodArea)}"
+        return "Scan Complete\nCapped: $cappedCount\nEggs: $eggsCount\nLarvae: $larvaeCount\nOther: $otherCount"
     }
 }
 
@@ -119,13 +118,11 @@ class HiveAnalyzer(context: Context) {
         }
 
         var cappedCount = 0; var eggsCount = 0; var larvaeCount = 0; var otherCount = 0
-        var totalArea = 0.0
         for (det in finalDetections) {
             when (det.classId) { 0 -> cappedCount++; 1 -> eggsCount++; 2 -> larvaeCount++; 3 -> otherCount++ }
-            totalArea += (det.w * det.h).toDouble()
         }
 
-        return AnalysisResult(cappedCount, eggsCount, larvaeCount, otherCount, totalArea)
+        return AnalysisResult(cappedCount, eggsCount, larvaeCount, otherCount)
     }
 
     fun close() { interpreter?.close() }
