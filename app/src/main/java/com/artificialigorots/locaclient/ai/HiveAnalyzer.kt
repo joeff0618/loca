@@ -13,6 +13,18 @@ data class Detection(
     val confidence: Float, val classId: Int
 )
 
+data class AnalysisResult(
+    val cappedCount: Int,
+    val eggsCount: Int,
+    val larvaeCount: Int,
+    val otherCount: Int,
+    val totalBroodArea: Double
+) {
+    override fun toString(): String {
+        return "Scan Complete\nCapped: $cappedCount\nEggs: $eggsCount\nLarvae: $larvaeCount\nOther: $otherCount\nBrood Area: ${"%.2f".format(totalBroodArea)}"
+    }
+}
+
 fun calculateIoU(box1: Detection, box2: Detection): Float {
     val x1 = maxOf(box1.cx - box1.w / 2, box2.cx - box2.w / 2)
     val y1 = maxOf(box1.cy - box1.h / 2, box2.cy - box2.h / 2)
@@ -43,8 +55,8 @@ class HiveAnalyzer(context: Context) {
         }
     }
 
-    fun analyzeImage(bitmap: Bitmap): String {
-        if (interpreter == null) return "Model not loaded yet"
+    fun analyzeImage(bitmap: Bitmap): AnalysisResult? {
+        if (interpreter == null) return null
 
         val resizedBitmap = bitmap.scale(INPUT_SIZE, INPUT_SIZE)
         val byteBuffer = ByteBuffer.allocateDirect(4 * 3 * INPUT_SIZE * INPUT_SIZE)
@@ -106,12 +118,14 @@ class HiveAnalyzer(context: Context) {
             if (!isDuplicate) finalDetections.add(detection)
         }
 
-        var cappedCount = 0; var eggsCount = 0; var larvesCount = 0; var otherCount = 0
+        var cappedCount = 0; var eggsCount = 0; var larvaeCount = 0; var otherCount = 0
+        var totalArea = 0.0
         for (det in finalDetections) {
-            when (det.classId) { 0 -> cappedCount++; 1 -> eggsCount++; 2 -> larvesCount++; 3 -> otherCount++ }
+            when (det.classId) { 0 -> cappedCount++; 1 -> eggsCount++; 2 -> larvaeCount++; 3 -> otherCount++ }
+            totalArea += (det.w * det.h).toDouble()
         }
 
-        return "Scan Complete\nCapped: $cappedCount\nEggs: $eggsCount\nLarvae: $larvesCount\nOther: $otherCount"
+        return AnalysisResult(cappedCount, eggsCount, larvaeCount, otherCount, totalArea)
     }
 
     fun close() { interpreter?.close() }

@@ -55,7 +55,7 @@ fun ResultScreen(innerPadding: PaddingValues, viewModel: HiveViewModel) {
 
                 is ScanState.Success -> {
                     Text(
-                        text = state.rawResults,
+                        text = state.results.toString(),
                         style = MaterialTheme.typography.titleLarge,
                         color = Color.Black
                     )
