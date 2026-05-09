@@ -121,7 +121,7 @@ internal fun summarizeDetections(
     for (detection in allDetections) {
         var isDuplicate = false
         for (finalDet in finalDetections) {
-            if (detection.classId == finalDet.classId && calculateIoU(detection, finalDet) > iouThreshold) {
+            if (calculateIoU(detection, finalDet) > iouThreshold) {
                 isDuplicate = true
                 break
             }

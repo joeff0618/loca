@@ -11,6 +11,10 @@ import androidx.lifecycle.viewModelScope
 import com.artificialigorots.locaclient.ai.AnalysisResult
 import com.artificialigorots.locaclient.ai.HiveAnalyzer
 import com.artificialigorots.locaclient.ai.ScanSummary
+import com.artificialigorots.locaclient.data.local.AppDatabase
+import com.artificialigorots.locaclient.data.model.ScanRecord
+import com.artificialigorots.locaclient.data.repository.ScanRepository
+import com.artificialigorots.locaclient.util.ImageStorageHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,8 +29,14 @@ sealed class ScanState {
 
 class HiveViewModel(application: Application) : AndroidViewModel(application) {
     private val analyzer = HiveAnalyzer(application)
+    private val repository: ScanRepository
     private val _scanState = MutableStateFlow<ScanState>(ScanState.Idle)
     val scanState = _scanState.asStateFlow()
+
+    init {
+        val database = AppDatabase.getDatabase(application)
+        repository = ScanRepository(database.scanDao())
+    }
 
     fun analyzeImage(uri: Uri) {
         _scanState.value = ScanState.Analyzing
@@ -37,6 +47,8 @@ class HiveViewModel(application: Application) : AndroidViewModel(application) {
                 if (bitmap != null) {
                     when (val result = analyzer.analyzeImage(bitmap)) {
                         is AnalysisResult.Success -> {
+                            // save image and result locally
+                            saveScanResult(bitmap, result.summary)
                             _scanState.value = ScanState.Success(uri, result.summary)
                         }
                         is AnalysisResult.Error -> {
@@ -48,6 +60,23 @@ class HiveViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: Exception) {
                 _scanState.value = ScanState.Error(e.message ?: "Analysis failed")
+            }
+        }
+    }
+
+    private fun saveScanResult(bitmap: Bitmap, summary: ScanSummary) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val imagePath = ImageStorageHelper.saveImage(getApplication(), bitmap)
+            if (imagePath != null) {
+                val record = ScanRecord(
+                    timestamp = System.currentTimeMillis(),
+                    imagePath = imagePath,
+                    cappedCount = summary.cappedCount,
+                    eggsCount = summary.eggsCount,
+                    larvaeCount = summary.larvaeCount,
+                    otherCount = summary.otherCount
+                )
+                repository.insert(record)
             }
         }
     }
