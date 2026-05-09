@@ -6,15 +6,11 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
-import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.artificialigorots.locaclient.ai.AnalysisResult
 import com.artificialigorots.locaclient.ai.HiveAnalyzer
-import com.artificialigorots.locaclient.data.local.AppDatabase
-import com.artificialigorots.locaclient.data.model.ScanRecord
-import com.artificialigorots.locaclient.data.repository.ScanRepository
-import com.artificialigorots.locaclient.util.ImageStorageHelper
+import com.artificialigorots.locaclient.ai.ScanSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,49 +19,29 @@ import kotlinx.coroutines.launch
 sealed class ScanState {
     object Idle : ScanState()
     object Analyzing : ScanState()
-    data class Success(val imageUri: Uri, val results: AnalysisResult) : ScanState()
+    data class Success(val imageUri: Uri, val summary: ScanSummary) : ScanState()
     data class Error(val message: String) : ScanState()
 }
 
 class HiveViewModel(application: Application) : AndroidViewModel(application) {
     private val analyzer = HiveAnalyzer(application)
-    private val repository: ScanRepository
     private val _scanState = MutableStateFlow<ScanState>(ScanState.Idle)
     val scanState = _scanState.asStateFlow()
 
-    init {
-        val database = AppDatabase.getDatabase(application)
-        repository = ScanRepository(database.scanDao())
-    }
-
     fun analyzeImage(uri: Uri) {
-        Log.d("HiveViewModel", "Analyzing image: $uri")
         _scanState.value = ScanState.Analyzing
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val bitmap = uriToBitmap(uri)
                 if (bitmap != null) {
-                    Log.d("HiveViewModel", "Bitmap loaded: ${bitmap.width}x${bitmap.height}")
-                    val finalResults = analyzer.analyzeImage(bitmap)
-                    if (finalResults != null) {
-                        Log.d("HiveViewModel", "Analysis success: $finalResults")
-                        // Save image and result
-                        val imagePath = ImageStorageHelper.saveImage(getApplication(), bitmap)
-                        if (imagePath != null) {
-                            val record = ScanRecord(
-                                timestamp = System.currentTimeMillis(),
-                                imagePath = imagePath,
-                                cappedCount = finalResults.cappedCount,
-                                eggsCount = finalResults.eggsCount,
-                                larvaeCount = finalResults.larvaeCount,
-                                otherCount = finalResults.otherCount
-                            )
-                            repository.insert(record)
+                    when (val result = analyzer.analyzeImage(bitmap)) {
+                        is AnalysisResult.Success -> {
+                            _scanState.value = ScanState.Success(uri, result.summary)
                         }
-                        _scanState.value = ScanState.Success(uri, finalResults)
-                    } else {
-                        _scanState.value = ScanState.Error("Analysis failed or model not loaded.")
+                        is AnalysisResult.Error -> {
+                            _scanState.value = ScanState.Error(result.message)
+                        }
                     }
                 } else {
                     _scanState.value = ScanState.Error("Could not load image.")

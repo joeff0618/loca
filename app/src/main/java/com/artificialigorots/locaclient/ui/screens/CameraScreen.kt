@@ -31,6 +31,14 @@ fun CameraScreen(onAnalyzeClicked: (Uri) -> Unit) {
         }
     }
 
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { selectedImageUri ->
+        if (selectedImageUri != null) {
+            capturedImageUri = selectedImageUri
+        }
+    }
+
     fun createTempImageUri(context: Context): Uri {
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val imageFile = File.createTempFile("HIVE_$timeStamp", ".jpg", context.cacheDir)
@@ -49,14 +57,23 @@ fun CameraScreen(onAnalyzeClicked: (Uri) -> Unit) {
         if (capturedImageUri == null) {
             Text("Scan hive", style = MaterialTheme.typography.titleLarge)
             Spacer(modifier = Modifier.height(24.dp))
-            Button(
-                onClick = {
-                    tempPhotoUri = createTempImageUri(context)
-                    cameraLauncher.launch(tempPhotoUri!!)
-                },
-                modifier = Modifier.size(width = 200.dp, height = 56.dp)
-            ) {
-                Text("Open Camera")
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Button(
+                    onClick = {
+                        tempPhotoUri = createTempImageUri(context)
+                        cameraLauncher.launch(tempPhotoUri!!)
+                    },
+                    modifier = Modifier.size(width = 200.dp, height = 56.dp)
+                ) {
+                    Text("Open Camera")
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = { imagePickerLauncher.launch("image/*") },
+                    modifier = Modifier.size(width = 200.dp, height = 56.dp)
+                ) {
+                    Text("Import Image")
+                }
             }
         } else {
             // preview
@@ -77,6 +94,10 @@ fun CameraScreen(onAnalyzeClicked: (Uri) -> Unit) {
                     cameraLauncher.launch(tempPhotoUri!!)
                 }) {
                     Text("Retake")
+                }
+
+                OutlinedButton(onClick = { imagePickerLauncher.launch("image/*") }) {
+                    Text("Import")
                 }
 
                 Button(onClick = { onAnalyzeClicked(capturedImageUri!!) }) {
