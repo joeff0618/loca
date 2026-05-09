@@ -2,6 +2,7 @@ package com.artificialigorots.locaclient.ai
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.util.Log
 import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.support.common.FileUtil
 import java.nio.ByteBuffer
@@ -64,6 +65,8 @@ sealed class AnalysisResult {
     data class Error(val message: String) : AnalysisResult()
 }
 
+private const val TAG = "HiveAnalyzer"
+
 fun calculateIoU(box1: Detection, box2: Detection): Float {
     val x1 = maxOf(box1.cx - box1.w / 2, box2.cx - box2.w / 2)
     val y1 = maxOf(box1.cy - box1.h / 2, box2.cy - box2.h / 2)
@@ -78,15 +81,23 @@ fun calculateIoU(box1: Detection, box2: Detection): Float {
 }
 
 internal fun summarizeDetections(output: Array<Array<FloatArray>>): ScanSummary {
-    val confidenceThreshold = 0.40f
+    return summarizeDetections(output, confidenceThreshold = 0.40f, useSigmoidScores = false)
+}
+
+internal fun summarizeDetections(
+    output: Array<Array<FloatArray>>,
+    confidenceThreshold: Float,
+    useSigmoidScores: Boolean
+): ScanSummary {
     val iouThreshold = 0.45f
     val allDetections = mutableListOf<Detection>()
+    val candidateCount = output[0][0].size
 
-    for (i in 0 until 8400) {
-        val cappedConf = output[0][4][i]
-        val eggsConf = output[0][5][i]
-        val larvaeConf = output[0][6][i]
-        val otherConf = output[0][7][i]
+    for (i in 0 until candidateCount) {
+        val cappedConf = decodeScore(output[0][4][i], useSigmoidScores)
+        val eggsConf = decodeScore(output[0][5][i], useSigmoidScores)
+        val larvaeConf = decodeScore(output[0][6][i], useSigmoidScores)
+        val otherConf = decodeScore(output[0][7][i], useSigmoidScores)
 
         val maxConf = maxOf(cappedConf, eggsConf, larvaeConf, otherConf)
 
@@ -150,9 +161,11 @@ class HiveAnalyzer(context: Context) {
             val modelBuffer = FileUtil.loadMappedFile(context, "best_float32.tflite")
             val options = Interpreter.Options().apply { numThreads = 2 }
             interpreter = Interpreter(modelBuffer, options)
-            println("Model successfully loaded")
+            val inputShape = interpreter?.getInputTensor(0)?.shape()?.contentToString()
+            val outputShape = interpreter?.getOutputTensor(0)?.shape()?.contentToString()
+            Log.d(TAG, "Model loaded. inputShape=$inputShape outputShape=$outputShape")
         } catch (e: Exception) {
-            println("Error loading model: ${e.message}")
+            Log.e(TAG, "Error loading model", e)
         }
     }
 
@@ -176,14 +189,113 @@ class HiveAnalyzer(context: Context) {
             }
         }
 
-        val output = Array(1) { Array(8) { FloatArray(8400) } }
         return try {
+            val outputShape = localInterpreter.getOutputTensor(0).shape()
+            byteBuffer.rewind()
+            val normalizedOutput = when {
+                outputShape.size == 3 && outputShape[0] == 1 && outputShape[1] == 8 -> {
+                    val output = Array(1) { Array(8) { FloatArray(outputShape[2]) } }
             localInterpreter.run(byteBuffer, output)
-            AnalysisResult.Success(summarizeDetections(output))
+            output
+        }
+                outputShape.size == 3 && outputShape[0] == 1 && outputShape[2] == 8 -> {
+                    val rawOutput = Array(1) { Array(outputShape[1]) { FloatArray(8) } }
+                    localInterpreter.run(byteBuffer, rawOutput)
+                    transposeOutput(rawOutput)
+                }
+                else -> {
+                    Log.e(TAG, "Unsupported output shape: ${outputShape.contentToString()}")
+                    return AnalysisResult.Error("Unsupported model output shape.")
+                }
+            }
+
+            logOutputStats(outputShape, normalizedOutput)
+
+            val rawStrict = summarizeDetections(
+                normalizedOutput,
+                confidenceThreshold = 0.40f,
+                useSigmoidScores = false
+            )
+            val rawLoose = summarizeDetections(
+                normalizedOutput,
+                confidenceThreshold = 0.05f,
+                useSigmoidScores = false
+            )
+            val sigmoidStrict = summarizeDetections(
+                normalizedOutput,
+                confidenceThreshold = 0.40f,
+                useSigmoidScores = true
+            )
+            val sigmoidLoose = summarizeDetections(
+                normalizedOutput,
+                confidenceThreshold = 0.05f,
+                useSigmoidScores = true
+            )
+
+            val candidates = listOf(rawStrict, rawLoose, sigmoidStrict, sigmoidLoose)
+            val finalSummary = candidates.maxByOrNull { it.totalCells } ?: rawLoose
+
+            Log.d(
+                TAG,
+                "Detection parse results rawStrict=${rawStrict.totalCells} rawLoose=${rawLoose.totalCells} " +
+                    "sigmoidStrict=${sigmoidStrict.totalCells} sigmoidLoose=${sigmoidLoose.totalCells} " +
+                    "chosen=${finalSummary.totalCells}"
+            )
+
+            AnalysisResult.Success(finalSummary)
         } catch (e: Exception) {
+            Log.e(TAG, "Inference failed", e)
             AnalysisResult.Error("Inference failed: ${e.message ?: "Unknown error"}")
         }
     }
 
     fun close() { interpreter?.close() }
+}
+
+private fun decodeScore(value: Float, useSigmoidScores: Boolean): Float {
+    return if (useSigmoidScores) sigmoid(value) else value
+}
+
+private fun sigmoid(value: Float): Float {
+    return (1.0 / (1.0 + kotlin.math.exp(-value.toDouble()))).toFloat()
+}
+
+private fun shouldUseSigmoidScores(output: Array<Array<FloatArray>>): Boolean {
+    val classChannels = listOf(output[0][4], output[0][5], output[0][6], output[0][7])
+    val maxScore = classChannels.maxOf { channel -> channel.maxOrNull() ?: 0f }
+    val minScore = classChannels.minOf { channel -> channel.minOrNull() ?: 0f }
+    return minScore < 0f || maxScore > 1f
+}
+
+private fun transposeOutput(rawOutput: Array<Array<FloatArray>>): Array<Array<FloatArray>> {
+    val candidateCount = rawOutput[0].size
+    val normalized = Array(1) { Array(8) { FloatArray(candidateCount) } }
+    for (candidateIndex in 0 until candidateCount) {
+        for (channelIndex in 0 until 8) {
+            normalized[0][channelIndex][candidateIndex] = rawOutput[0][candidateIndex][channelIndex]
+        }
+    }
+    return normalized
+}
+
+private fun logOutputStats(
+    outputShape: IntArray,
+    output: Array<Array<FloatArray>>
+) {
+    val candidateCount = output[0][0].size
+    val cappedMax = output[0][4].maxOrNull() ?: 0f
+    val eggsMax = output[0][5].maxOrNull() ?: 0f
+    val larvaeMax = output[0][6].maxOrNull() ?: 0f
+    val otherMax = output[0][7].maxOrNull() ?: 0f
+    val cappedMin = output[0][4].minOrNull() ?: 0f
+    val eggsMin = output[0][5].minOrNull() ?: 0f
+    val larvaeMin = output[0][6].minOrNull() ?: 0f
+    val otherMin = output[0][7].minOrNull() ?: 0f
+
+    Log.d(
+        TAG,
+        "Output shape=${outputShape.contentToString()} candidates=$candidateCount " +
+            "capped=[$cappedMin,$cappedMax] eggs=[$eggsMin,$eggsMax] " +
+            "larvae=[$larvaeMin,$larvaeMax] other=[$otherMin,$otherMax]"
+    )
 }
