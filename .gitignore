@@ -13,3 +13,7 @@
 .externalNativeBuild
 .cxx
 local.properties
+/.idea/codeStyles/Project.xml
+/.idea/.name
+/.idea/codeStyles/codeStyleConfig.xml
+/.idea/markdown.xml

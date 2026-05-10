@@ -11,7 +11,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -53,18 +52,19 @@ fun AppScaffold(viewModel: HiveViewModel = viewModel()) {
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = "home",
-            modifier = Modifier.padding(innerPadding)
+            startDestination = "home"
         ) {
             composable("home") {
                 DashboardScreen(
                     innerPadding = innerPadding,
+                    viewModel = viewModel,
                     onResultsClick = { navController.navigate("results") },
                     onRecommendationsClick = { navController.navigate("recommendations") }
                 )
             }
             composable("camera") {
                 CameraScreen(
+                    innerPadding = innerPadding,
                     onAnalyzeClicked = { imageUri ->
                         viewModel.analyzeImage(imageUri)
                         navController.navigate("results")

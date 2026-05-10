@@ -18,7 +18,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 @Composable
-fun CameraScreen(onAnalyzeClicked: (Uri) -> Unit) {
+fun CameraScreen(innerPadding: PaddingValues, onAnalyzeClicked: (Uri) -> Unit) {
     val context = LocalContext.current
     var tempPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var capturedImageUri by remember { mutableStateOf<Uri?>(null) }
@@ -50,7 +50,10 @@ fun CameraScreen(onAnalyzeClicked: (Uri) -> Unit) {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(innerPadding)
+            .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {

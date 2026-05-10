@@ -29,13 +29,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.artificialigorots.locaclient.data.model.ScanRecord
 import com.artificialigorots.locaclient.ai.ScanSummary
 import com.artificialigorots.locaclient.viewmodel.HiveViewModel
 import com.artificialigorots.locaclient.viewmodel.ScanState
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun ResultScreen(innerPadding: PaddingValues, viewModel: HiveViewModel) {
     val scanState by viewModel.scanState.collectAsState()
+    val selectedScan by viewModel.selectedScan.collectAsState()
 
     Column(
         modifier = Modifier
@@ -51,24 +56,41 @@ fun ResultScreen(innerPadding: PaddingValues, viewModel: HiveViewModel) {
             modifier = Modifier.padding(bottom = 24.dp)
         )
 
-        when (val state = scanState) {
-            is ScanState.Idle -> {
-                ResultMessageBox("Waiting for image...", Color.Gray)
-            }
+        if (selectedScan != null) {
+            PastScanContent(scan = selectedScan!!)
+        } else {
+            when (val state = scanState) {
+                is ScanState.Idle -> {
+                    ResultMessageBox("Waiting for image...", Color.Gray)
+                }
 
-            is ScanState.Analyzing -> {
-                ResultLoadingBox()
-            }
+                is ScanState.Analyzing -> {
+                    ResultLoadingBox()
+                }
 
-            is ScanState.Success -> {
-                HiveHealthContent(summary = state.summary)
-            }
+                is ScanState.Success -> {
+                    HiveHealthContent(summary = state.summary)
+                }
 
-            is ScanState.Error -> {
-                ResultMessageBox("Error: ${state.message}", MaterialTheme.colorScheme.error)
+                is ScanState.Error -> {
+                    ResultMessageBox("Error: ${state.message}", MaterialTheme.colorScheme.error)
+                }
             }
         }
     }
+}
+
+@Composable
+private fun PastScanContent(scan: ScanRecord) {
+    Text(
+        text = formatResultTimestamp(scan.timestamp),
+        style = MaterialTheme.typography.titleMedium,
+        color = Color.Gray,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 16.dp)
+    )
+    HiveHealthContent(summary = scan.toSummary())
 }
 
 @Composable
@@ -246,3 +268,14 @@ private fun ResultLoadingBox() {
         }
     }
 }
+
+private fun ScanRecord.toSummary(): ScanSummary =
+    ScanSummary(
+        cappedCount = cappedCount,
+        eggsCount = eggsCount,
+        larvaeCount = larvaeCount,
+        otherCount = otherCount
+    )
+
+private fun formatResultTimestamp(timestamp: Long): String =
+    SimpleDateFormat("MMM d, yyyy h:mm a", Locale.getDefault()).format(Date(timestamp))

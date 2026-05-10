@@ -7,9 +7,7 @@ import kotlinx.coroutines.flow.Flow
 class ScanRepository(private val scanDao: ScanDao) {
     val allScans: Flow<List<ScanRecord>> = scanDao.getAllScans()
 
-    suspend fun insert(scan: ScanRecord) {
-        scanDao.insertScan(scan)
-    }
+    suspend fun insert(scan: ScanRecord): Long = scanDao.insertScan(scan)
 
     suspend fun delete(scan: ScanRecord) {
         scanDao.deleteScan(scan)

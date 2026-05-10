@@ -16,8 +16,10 @@ import com.artificialigorots.locaclient.data.model.ScanRecord
 import com.artificialigorots.locaclient.data.repository.ScanRepository
 import com.artificialigorots.locaclient.util.ImageStorageHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 sealed class ScanState {
@@ -32,6 +34,15 @@ class HiveViewModel(application: Application) : AndroidViewModel(application) {
     private val repository: ScanRepository
     private val _scanState = MutableStateFlow<ScanState>(ScanState.Idle)
     val scanState = _scanState.asStateFlow()
+    val scanHistory by lazy {
+        repository.allScans.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+    }
+    private val _selectedScan = MutableStateFlow<ScanRecord?>(null)
+    val selectedScan = _selectedScan.asStateFlow()
 
     init {
         val database = AppDatabase.getDatabase(application)
@@ -39,6 +50,7 @@ class HiveViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun analyzeImage(uri: Uri) {
+        _selectedScan.value = null
         _scanState.value = ScanState.Analyzing
 
         viewModelScope.launch(Dispatchers.IO) {
@@ -64,20 +76,27 @@ class HiveViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun saveScanResult(bitmap: Bitmap, summary: ScanSummary) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val imagePath = ImageStorageHelper.saveImage(getApplication(), bitmap)
-            if (imagePath != null) {
-                val record = ScanRecord(
-                    timestamp = System.currentTimeMillis(),
-                    imagePath = imagePath,
-                    cappedCount = summary.cappedCount,
-                    eggsCount = summary.eggsCount,
-                    larvaeCount = summary.larvaeCount,
-                    otherCount = summary.otherCount
-                )
-                repository.insert(record)
-            }
+    fun selectScan(scan: ScanRecord) {
+        _selectedScan.value = scan
+        _scanState.value = ScanState.Idle
+    }
+
+    fun clearSelectedScan() {
+        _selectedScan.value = null
+    }
+
+    private suspend fun saveScanResult(bitmap: Bitmap, summary: ScanSummary) {
+        val imagePath = ImageStorageHelper.saveImage(getApplication(), bitmap)
+        if (imagePath != null) {
+            val record = ScanRecord(
+                timestamp = System.currentTimeMillis(),
+                imagePath = imagePath,
+                cappedCount = summary.cappedCount,
+                eggsCount = summary.eggsCount,
+                larvaeCount = summary.larvaeCount,
+                otherCount = summary.otherCount
+            )
+            repository.insert(record)
         }
     }
 
