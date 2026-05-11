@@ -65,8 +65,8 @@ fun AppScaffold(viewModel: HiveViewModel = viewModel()) {
             composable("camera") {
                 CameraScreen(
                     innerPadding = innerPadding,
-                    onAnalyzeClicked = { imageUri ->
-                        viewModel.analyzeImage(imageUri)
+                    onAnalyzeClicked = { imageUri, crop ->
+                        viewModel.analyzeImage(imageUri, crop)
                         navController.navigate("results")
                     }
                 )

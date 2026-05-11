@@ -21,6 +21,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+data class ImageCrop(
+    val left: Float = 0f,
+    val top: Float = 0f,
+    val right: Float = 1f,
+    val bottom: Float = 1f
+)
 
 sealed class ScanState {
     object Idle : ScanState()
@@ -49,7 +57,7 @@ class HiveViewModel(application: Application) : AndroidViewModel(application) {
         repository = ScanRepository(database.scanDao())
     }
 
-    fun analyzeImage(uri: Uri) {
+    fun analyzeImage(uri: Uri, crop: ImageCrop = ImageCrop()) {
         _selectedScan.value = null
         _scanState.value = ScanState.Analyzing
 
@@ -57,10 +65,10 @@ class HiveViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val bitmap = uriToBitmap(uri)
                 if (bitmap != null) {
-                    when (val result = analyzer.analyzeImage(bitmap)) {
+                    val analysisBitmap = bitmap.cropForAnalysis(crop)
+                    when (val result = analyzer.analyzeImage(analysisBitmap)) {
                         is AnalysisResult.Success -> {
-                            // save image and result locally
-                            saveScanResult(bitmap, result.summary)
+                            saveScanResult(analysisBitmap, result.summary)
                             _scanState.value = ScanState.Success(uri, result.summary)
                         }
                         is AnalysisResult.Error -> {
@@ -114,6 +122,21 @@ class HiveViewModel(application: Application) : AndroidViewModel(application) {
                 MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
             }
         } catch (e: Exception) { null }
+    }
+
+    private fun Bitmap.cropForAnalysis(crop: ImageCrop): Bitmap {
+        val leftFraction = crop.left.coerceIn(0f, 0.99f)
+        val topFraction = crop.top.coerceIn(0f, 0.99f)
+        val rightFraction = crop.right.coerceIn(leftFraction + 0.01f, 1f)
+        val bottomFraction = crop.bottom.coerceIn(topFraction + 0.01f, 1f)
+
+        val left = (leftFraction * width).roundToInt().coerceIn(0, width - 1)
+        val top = (topFraction * height).roundToInt().coerceIn(0, height - 1)
+        val cropWidth = ((rightFraction - leftFraction) * width).roundToInt().coerceIn(1, width - left)
+        val cropHeight = ((bottomFraction - topFraction) * height).roundToInt().coerceIn(1, height - top)
+
+        if (left == 0 && top == 0 && cropWidth == width && cropHeight == height) return this
+        return Bitmap.createBitmap(this, left, top, cropWidth, cropHeight)
     }
 
     override fun onCleared() {
