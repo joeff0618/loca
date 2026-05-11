@@ -2,16 +2,12 @@ package com.artificialigorots.locaclient.ai
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
 import android.util.Log
-import androidx.core.graphics.createBitmap
 import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.support.common.FileUtil
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import androidx.core.graphics.scale
 
 data class Detection(
     val cx: Float, val cy: Float, val w: Float, val h: Float,
@@ -70,62 +66,6 @@ sealed class AnalysisResult {
 }
 
 private const val TAG = "HiveAnalyzer"
-private const val INPUT_SIZE = 640
-private const val CLASS_CAPPED = 0
-private const val CLASS_EGGS = 1
-private const val CLASS_LARVAE = 2
-private const val CLASS_OTHER = 3
-private const val MIN_VALID_DETECTIONS = 1
-private const val MIN_MEAN_LUMINANCE = 15f
-private const val MAX_MEAN_LUMINANCE = 245f
-private const val MIN_LUMINANCE_STD_DEV = 8f
-private const val MIN_EDGE_ACTIVITY = 1.5f
-
-private data class ImageQuality(
-    val meanLuminance: Float,
-    val luminanceStdDev: Float,
-    val edgeActivity: Float
-) {
-    val isUsable: Boolean
-        get() = meanLuminance in MIN_MEAN_LUMINANCE..MAX_MEAN_LUMINANCE &&
-            luminanceStdDev >= MIN_LUMINANCE_STD_DEV &&
-            edgeActivity >= MIN_EDGE_ACTIVITY
-
-    val rejectionReason: String
-        get() = when {
-            meanLuminance < MIN_MEAN_LUMINANCE -> "The image is too dark for reliable cell detection."
-            meanLuminance > MAX_MEAN_LUMINANCE -> "The image is overexposed for reliable cell detection."
-            luminanceStdDev < MIN_LUMINANCE_STD_DEV -> "The image has too little contrast for reliable cell detection."
-            edgeActivity < MIN_EDGE_ACTIVITY -> "The image is too blurry or lacks cell detail."
-            else -> "The image quality is too low for reliable cell detection."
-        }
-}
-
-internal data class PostProcessingConfig(
-    val confidenceThresholds: FloatArray = floatArrayOf(0.35f, 0.40f, 0.40f, 0.35f),
-    val minClassMargin: Float = 0.02f,
-    val iouThreshold: Float = 0.45f,
-    val minBoxSize: Float = 1f,
-    val maxBoxSize: Float = 220f,
-    val minAspectRatio: Float = 0.35f,
-    val maxAspectRatio: Float = 2.85f,
-    val maxDetections: Int = 500
-) {
-    init {
-        require(confidenceThresholds.size == 4) { "Expected 4 class thresholds." }
-    }
-}
-
-internal data class DetectionSummary(
-    val scanSummary: ScanSummary,
-    val detections: List<Detection>
-) {
-    val averageConfidence: Float
-        get() = if (detections.isEmpty()) 0f else detections.sumOf { it.confidence.toDouble() }.toFloat() / detections.size
-
-    val isValidHiveScan: Boolean
-        get() = detections.size >= MIN_VALID_DETECTIONS
-}
 
 fun calculateIoU(box1: Detection, box2: Detection): Float {
     val x1 = maxOf(box1.cx - box1.w / 2, box2.cx - box2.w / 2)
@@ -141,50 +81,38 @@ fun calculateIoU(box1: Detection, box2: Detection): Float {
 }
 
 internal fun summarizeDetections(output: Array<Array<FloatArray>>): ScanSummary {
-    return summarizeDetectionsWithDiagnostics(output).scanSummary
+    return summarizeDetections(output, confidenceThreshold = 0.40f, useSigmoidScores = false)
 }
 
 internal fun summarizeDetections(
     output: Array<Array<FloatArray>>,
-    confidenceThreshold: Float
+    confidenceThreshold: Float,
+    useSigmoidScores: Boolean
 ): ScanSummary {
-    return summarizeDetectionsWithDiagnostics(
-        output,
-        PostProcessingConfig(confidenceThresholds = FloatArray(4) { confidenceThreshold })
-    ).scanSummary
-}
-
-internal fun summarizeDetectionsWithDiagnostics(
-    output: Array<Array<FloatArray>>,
-    config: PostProcessingConfig = PostProcessingConfig()
-): DetectionSummary {
+    val iouThreshold = 0.45f
     val allDetections = mutableListOf<Detection>()
     val candidateCount = output[0][0].size
 
     for (i in 0 until candidateCount) {
-        val classScores = floatArrayOf(
-            output[0][4][i],
-            output[0][5][i],
-            output[0][6][i],
-            output[0][7][i]
-        )
-        val bestClass = classScores.indices.maxBy { classScores[it] }
-        val bestScore = classScores[bestClass]
-        val secondBestScore = classScores
-            .filterIndexed { index, _ -> index != bestClass }
-            .maxOrNull() ?: 0f
+        val cappedConf = decodeScore(output[0][4][i], useSigmoidScores)
+        val eggsConf = decodeScore(output[0][5][i], useSigmoidScores)
+        val larvaeConf = decodeScore(output[0][6][i], useSigmoidScores)
+        val otherConf = decodeScore(output[0][7][i], useSigmoidScores)
 
-        val cx = output[0][0][i]
-        val cy = output[0][1][i]
-        val w = output[0][2][i]
-        val h = output[0][3][i]
+        val maxConf = maxOf(cappedConf, eggsConf, larvaeConf, otherConf)
 
-        if (
-            bestScore >= config.confidenceThresholds[bestClass] &&
-            bestScore - secondBestScore >= config.minClassMargin &&
-            isReasonableCellBox(cx, cy, w, h, config)
-        ) {
-            allDetections.add(Detection(cx, cy, w, h, bestScore, bestClass))
+        if (maxConf > confidenceThreshold) {
+            val classId = when (maxConf) {
+                cappedConf -> 0
+                eggsConf -> 1
+                larvaeConf -> 2
+                else -> 3
+            }
+            val cx = output[0][0][i]
+            val cy = output[0][1][i]
+            val w = output[0][2][i]
+            val h = output[0][3][i]
+            allDetections.add(Detection(cx, cy, w, h, maxConf, classId))
         }
     }
 
@@ -193,13 +121,12 @@ internal fun summarizeDetectionsWithDiagnostics(
     for (detection in allDetections) {
         var isDuplicate = false
         for (finalDet in finalDetections) {
-            if (detection.classId == finalDet.classId && calculateIoU(detection, finalDet) > config.iouThreshold) {
+            if (calculateIoU(detection, finalDet) > iouThreshold) {
                 isDuplicate = true
                 break
             }
         }
         if (!isDuplicate) finalDetections.add(detection)
-        if (finalDetections.size >= config.maxDetections) break
     }
 
     var cappedCount = 0
@@ -208,26 +135,24 @@ internal fun summarizeDetectionsWithDiagnostics(
     var otherCount = 0
     for (det in finalDetections) {
         when (det.classId) {
-            CLASS_CAPPED -> cappedCount++
-            CLASS_EGGS -> eggsCount++
-            CLASS_LARVAE -> larvaeCount++
-            CLASS_OTHER -> otherCount++
+            0 -> cappedCount++
+            1 -> eggsCount++
+            2 -> larvaeCount++
+            3 -> otherCount++
         }
     }
 
-    return DetectionSummary(
-        scanSummary = ScanSummary(
-            cappedCount = cappedCount,
-            eggsCount = eggsCount,
-            larvaeCount = larvaeCount,
-            otherCount = otherCount
-        ),
-        detections = finalDetections
+    return ScanSummary(
+        cappedCount = cappedCount,
+        eggsCount = eggsCount,
+        larvaeCount = larvaeCount,
+        otherCount = otherCount
     )
 }
 
 class HiveAnalyzer(context: Context) {
     private var interpreter: Interpreter? = null
+    private val INPUT_SIZE = 640
 
     init { loadModel(context) }
 
@@ -247,17 +172,7 @@ class HiveAnalyzer(context: Context) {
     fun analyzeImage(bitmap: Bitmap): AnalysisResult {
         val localInterpreter = interpreter ?: return AnalysisResult.Error("Model not loaded.")
 
-        val imageQuality = bitmap.evaluateImageQuality()
-        if (!imageQuality.isUsable) {
-            Log.d(
-                TAG,
-                "Rejected image quality mean=${imageQuality.meanLuminance} " +
-                    "stdDev=${imageQuality.luminanceStdDev} edge=${imageQuality.edgeActivity}"
-            )
-            return AnalysisResult.Error(imageQuality.rejectionReason)
-        }
-
-        val resizedBitmap = bitmap.letterbox(INPUT_SIZE)
+        val resizedBitmap = bitmap.scale(INPUT_SIZE, INPUT_SIZE)
         val byteBuffer = ByteBuffer.allocateDirect(4 * 3 * INPUT_SIZE * INPUT_SIZE)
         byteBuffer.order(ByteOrder.nativeOrder())
 
@@ -296,20 +211,38 @@ class HiveAnalyzer(context: Context) {
 
             logOutputStats(outputShape, normalizedOutput)
 
-            val detectionSummary = summarizeDetectionsWithDiagnostics(normalizedOutput)
+            val rawStrict = summarizeDetections(
+                normalizedOutput,
+                confidenceThreshold = 0.40f,
+                useSigmoidScores = false
+            )
+            val rawLoose = summarizeDetections(
+                normalizedOutput,
+                confidenceThreshold = 0.05f,
+                useSigmoidScores = false
+            )
+            val sigmoidStrict = summarizeDetections(
+                normalizedOutput,
+                confidenceThreshold = 0.40f,
+                useSigmoidScores = true
+            )
+            val sigmoidLoose = summarizeDetections(
+                normalizedOutput,
+                confidenceThreshold = 0.05f,
+                useSigmoidScores = true
+            )
+
+            val candidates = listOf(rawStrict, rawLoose, sigmoidStrict, sigmoidLoose)
+            val finalSummary = candidates.maxByOrNull { it.totalCells } ?: rawLoose
 
             Log.d(
                 TAG,
-                "Detection parse result total=${detectionSummary.scanSummary.totalCells} " +
-                    "avgConfidence=${detectionSummary.averageConfidence} " +
-                    "validHive=${detectionSummary.isValidHiveScan}"
+                "Detection parse results rawStrict=${rawStrict.totalCells} rawLoose=${rawLoose.totalCells} " +
+                    "sigmoidStrict=${sigmoidStrict.totalCells} sigmoidLoose=${sigmoidLoose.totalCells} " +
+                    "chosen=${finalSummary.totalCells}"
             )
 
-            if (!detectionSummary.isValidHiveScan) {
-                AnalysisResult.Error("No reliable hive cells detected. Try a clearer image or move slightly closer to the comb.")
-            } else {
-                AnalysisResult.Success(detectionSummary.scanSummary)
-            }
+            AnalysisResult.Success(finalSummary)
         } catch (e: Exception) {
             Log.e(TAG, "Inference failed", e)
             AnalysisResult.Error("Inference failed: ${e.message ?: "Unknown error"}")
@@ -317,6 +250,21 @@ class HiveAnalyzer(context: Context) {
     }
 
     fun close() { interpreter?.close() }
+}
+
+private fun decodeScore(value: Float, useSigmoidScores: Boolean): Float {
+    return if (useSigmoidScores) sigmoid(value) else value
+}
+
+private fun sigmoid(value: Float): Float {
+    return (1.0 / (1.0 + kotlin.math.exp(-value.toDouble()))).toFloat()
+}
+
+private fun shouldUseSigmoidScores(output: Array<Array<FloatArray>>): Boolean {
+    val classChannels = listOf(output[0][4], output[0][5], output[0][6], output[0][7])
+    val maxScore = classChannels.maxOf { channel -> channel.maxOrNull() ?: 0f }
+    val minScore = classChannels.minOf { channel -> channel.minOrNull() ?: 0f }
+    return minScore < 0f || maxScore > 1f
 }
 
 private fun transposeOutput(rawOutput: Array<Array<FloatArray>>): Array<Array<FloatArray>> {
@@ -350,83 +298,4 @@ private fun logOutputStats(
             "capped=[$cappedMin,$cappedMax] eggs=[$eggsMin,$eggsMax] " +
             "larvae=[$larvaeMin,$larvaeMax] other=[$otherMin,$otherMax]"
     )
-}
-
-private fun isReasonableCellBox(
-    cx: Float,
-    cy: Float,
-    w: Float,
-    h: Float,
-    config: PostProcessingConfig
-): Boolean {
-    if (cx !in 0f..INPUT_SIZE.toFloat() || cy !in 0f..INPUT_SIZE.toFloat()) return false
-    if (w < config.minBoxSize || h < config.minBoxSize) return false
-    if (w > config.maxBoxSize || h > config.maxBoxSize) return false
-
-    val aspectRatio = w / h
-    return aspectRatio in config.minAspectRatio..config.maxAspectRatio
-}
-
-private fun Bitmap.letterbox(size: Int): Bitmap {
-    val output = createBitmap(size, size)
-    val canvas = Canvas(output)
-    canvas.drawColor(Color.rgb(114, 114, 114))
-
-    val scale = minOf(size.toFloat() / width, size.toFloat() / height)
-    val scaledWidth = width * scale
-    val scaledHeight = height * scale
-    val left = (size - scaledWidth) / 2f
-    val top = (size - scaledHeight) / 2f
-    val destRect = RectF(left, top, left + scaledWidth, top + scaledHeight)
-
-    val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-    canvas.drawBitmap(this, null, destRect, paint)
-    return output
-}
-
-private fun Bitmap.evaluateImageQuality(): ImageQuality {
-    val stepX = maxOf(1, width / 96)
-    val stepY = maxOf(1, height / 96)
-    var count = 0
-    var sum = 0.0
-    var sumSquares = 0.0
-    var edgeSum = 0.0
-    var edgeCount = 0
-
-    var y = 0
-    while (y < height) {
-        var x = 0
-        while (x < width) {
-            val luminance = getPixel(x, y).luminance()
-            sum += luminance
-            sumSquares += luminance * luminance
-            count++
-
-            val rightX = x + stepX
-            val bottomY = y + stepY
-            if (rightX < width) {
-                edgeSum += kotlin.math.abs(luminance - getPixel(rightX, y).luminance())
-                edgeCount++
-            }
-            if (bottomY < height) {
-                edgeSum += kotlin.math.abs(luminance - getPixel(x, bottomY).luminance())
-                edgeCount++
-            }
-            x += stepX
-        }
-        y += stepY
-    }
-
-    val mean = (sum / count).toFloat()
-    val variance = (sumSquares / count) - (mean * mean)
-    val stdDev = kotlin.math.sqrt(maxOf(0.0, variance)).toFloat()
-    val edgeActivity = if (edgeCount == 0) 0f else (edgeSum / edgeCount).toFloat()
-    return ImageQuality(mean, stdDev, edgeActivity)
-}
-
-private fun Int.luminance(): Double {
-    val red = (this shr 16) and 0xFF
-    val green = (this shr 8) and 0xFF
-    val blue = this and 0xFF
-    return 0.299 * red + 0.587 * green + 0.114 * blue
 }
