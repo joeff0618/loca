@@ -41,10 +41,12 @@ class ScanDaoTest {
             cappedCount = 10,
             eggsCount = 5,
             larvaeCount = 2,
-            otherCount = 1
+            otherCount = 1,
+            processingTimeSeconds = 1.25
         )
         scanDao.insertScan(scan)
         val allScans = scanDao.getAllScans().first()
         assertEquals(allScans[0].cappedCount, 10)
+        assertEquals(1.25, allScans[0].processingTimeSeconds, 0.001)
     }
 }

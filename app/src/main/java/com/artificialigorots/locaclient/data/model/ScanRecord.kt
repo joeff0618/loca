@@ -12,5 +12,6 @@ data class ScanRecord(
     val cappedCount: Int,
     val eggsCount: Int,
     val larvaeCount: Int,
-    val otherCount: Int
+    val otherCount: Int,
+    val processingTimeSeconds: Double = 0.0
 )

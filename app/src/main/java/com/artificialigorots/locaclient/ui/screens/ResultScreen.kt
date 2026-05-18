@@ -1,5 +1,6 @@
 package com.artificialigorots.locaclient.ui.screens
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -16,23 +17,32 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.artificialigorots.locaclient.data.model.ScanRecord
 import com.artificialigorots.locaclient.ai.ScanSummary
 import com.artificialigorots.locaclient.viewmodel.HiveViewModel
 import com.artificialigorots.locaclient.viewmodel.ScanState
+import kotlinx.coroutines.delay
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -65,15 +75,27 @@ fun ResultScreen(innerPadding: PaddingValues, viewModel: HiveViewModel) {
                 }
 
                 is ScanState.Analyzing -> {
-                    ResultLoadingBox()
+                    ResultLoadingBox(startTimeMillis = state.startTimeMillis)
                 }
 
                 is ScanState.Success -> {
+                    ScanImagePreview(model = state.imageUri)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    ProcessingTimeText(seconds = state.processingTimeSeconds)
+                    Spacer(modifier = Modifier.height(16.dp))
                     HiveHealthContent(summary = state.summary)
                 }
 
                 is ScanState.Error -> {
-                    ResultMessageBox("Error: ${state.message}", MaterialTheme.colorScheme.error)
+                    ResultMessageBox(
+                        message = buildString {
+                            append("Error: ${state.message}")
+                            state.processingTimeSeconds?.let {
+                                append("\nProcessing time: ${formatProcessingSeconds(it)} seconds")
+                            }
+                        },
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             }
         }
@@ -82,6 +104,8 @@ fun ResultScreen(innerPadding: PaddingValues, viewModel: HiveViewModel) {
 
 @Composable
 private fun PastScanContent(scan: ScanRecord) {
+    ScanImagePreview(model = File(scan.imagePath))
+    Spacer(modifier = Modifier.height(16.dp))
     Text(
         text = formatResultTimestamp(scan.timestamp),
         style = MaterialTheme.typography.titleMedium,
@@ -90,7 +114,23 @@ private fun PastScanContent(scan: ScanRecord) {
             .fillMaxWidth()
             .padding(bottom = 16.dp)
     )
+    ProcessingTimeText(seconds = scan.processingTimeSeconds)
+    Spacer(modifier = Modifier.height(16.dp))
     HiveHealthContent(summary = scan.toSummary())
+}
+
+@Composable
+private fun ScanImagePreview(model: Any) {
+    AsyncImage(
+        model = model,
+        contentDescription = "Scanned image",
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(220.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.LightGray),
+        contentScale = ContentScale.Crop
+    )
 }
 
 @Composable
@@ -251,7 +291,16 @@ private fun ResultMessageBox(message: String, color: Color) {
 }
 
 @Composable
-private fun ResultLoadingBox() {
+private fun ResultLoadingBox(startTimeMillis: Long) {
+    var elapsedSeconds by remember(startTimeMillis) { mutableIntStateOf(0) }
+
+    LaunchedEffect(startTimeMillis) {
+        while (true) {
+            elapsedSeconds = ((SystemClock.elapsedRealtime() - startTimeMillis) / 1000).toInt()
+            delay(250)
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -265,8 +314,24 @@ private fun ResultLoadingBox() {
             CircularProgressIndicator()
             Spacer(modifier = Modifier.height(16.dp))
             Text("Scanning the hive")
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Processing time: $elapsedSeconds seconds",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.Gray
+            )
         }
     }
+}
+
+@Composable
+private fun ProcessingTimeText(seconds: Double) {
+    Text(
+        text = "Processing time: ${formatProcessingSeconds(seconds)} seconds",
+        style = MaterialTheme.typography.titleMedium,
+        color = Color.Gray,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 private fun ScanRecord.toSummary(): ScanSummary =
@@ -279,3 +344,6 @@ private fun ScanRecord.toSummary(): ScanSummary =
 
 private fun formatResultTimestamp(timestamp: Long): String =
     SimpleDateFormat("MMM d, yyyy h:mm a", Locale.getDefault()).format(Date(timestamp))
+
+private fun formatProcessingSeconds(seconds: Double): String =
+    String.format(Locale.getDefault(), "%.2f", seconds)

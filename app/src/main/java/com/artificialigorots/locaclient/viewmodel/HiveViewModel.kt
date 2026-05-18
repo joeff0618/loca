@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -32,9 +33,13 @@ data class ImageCrop(
 
 sealed class ScanState {
     object Idle : ScanState()
-    object Analyzing : ScanState()
-    data class Success(val imageUri: Uri, val summary: ScanSummary) : ScanState()
-    data class Error(val message: String) : ScanState()
+    data class Analyzing(val startTimeMillis: Long) : ScanState()
+    data class Success(
+        val imageUri: Uri,
+        val summary: ScanSummary,
+        val processingTimeSeconds: Double
+    ) : ScanState()
+    data class Error(val message: String, val processingTimeSeconds: Double? = null) : ScanState()
 }
 
 class HiveViewModel(application: Application) : AndroidViewModel(application) {
@@ -59,27 +64,50 @@ class HiveViewModel(application: Application) : AndroidViewModel(application) {
 
     fun analyzeImage(uri: Uri, crop: ImageCrop = ImageCrop()) {
         _selectedScan.value = null
-        _scanState.value = ScanState.Analyzing
+        val startTimeMillis = SystemClock.elapsedRealtime()
+        _scanState.value = ScanState.Analyzing(startTimeMillis)
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val bitmap = uriToBitmap(uri)
                 if (bitmap != null) {
                     val analysisBitmap = bitmap.cropForAnalysis(crop)
-                    when (val result = analyzer.analyzeImage(analysisBitmap)) {
+                    when (val result = analyzer.analyzeImage(
+                        bitmap = analysisBitmap,
+                        originalImageWidth = bitmap.width,
+                        originalImageHeight = bitmap.height
+                    )) {
                         is AnalysisResult.Success -> {
-                            saveScanResult(analysisBitmap, result.summary)
-                            _scanState.value = ScanState.Success(uri, result.summary)
+                            val processingTimeSeconds = elapsedSecondsSince(startTimeMillis)
+                            saveScanResult(
+                                bitmap = analysisBitmap,
+                                summary = result.summary,
+                                processingTimeSeconds = processingTimeSeconds
+                            )
+                            _scanState.value = ScanState.Success(
+                                imageUri = uri,
+                                summary = result.summary,
+                                processingTimeSeconds = processingTimeSeconds
+                            )
                         }
                         is AnalysisResult.Error -> {
-                            _scanState.value = ScanState.Error(result.message)
+                            _scanState.value = ScanState.Error(
+                                message = result.message,
+                                processingTimeSeconds = elapsedSecondsSince(startTimeMillis)
+                            )
                         }
                     }
                 } else {
-                    _scanState.value = ScanState.Error("Could not load image.")
+                    _scanState.value = ScanState.Error(
+                        message = "Could not load image.",
+                        processingTimeSeconds = elapsedSecondsSince(startTimeMillis)
+                    )
                 }
             } catch (e: Exception) {
-                _scanState.value = ScanState.Error(e.message ?: "Analysis failed")
+                _scanState.value = ScanState.Error(
+                    message = e.message ?: "Analysis failed",
+                    processingTimeSeconds = elapsedSecondsSince(startTimeMillis)
+                )
             }
         }
     }
@@ -93,7 +121,11 @@ class HiveViewModel(application: Application) : AndroidViewModel(application) {
         _selectedScan.value = null
     }
 
-    private suspend fun saveScanResult(bitmap: Bitmap, summary: ScanSummary) {
+    private suspend fun saveScanResult(
+        bitmap: Bitmap,
+        summary: ScanSummary,
+        processingTimeSeconds: Double
+    ) {
         val imagePath = ImageStorageHelper.saveImage(getApplication(), bitmap)
         if (imagePath != null) {
             val record = ScanRecord(
@@ -102,7 +134,8 @@ class HiveViewModel(application: Application) : AndroidViewModel(application) {
                 cappedCount = summary.cappedCount,
                 eggsCount = summary.eggsCount,
                 larvaeCount = summary.larvaeCount,
-                otherCount = summary.otherCount
+                otherCount = summary.otherCount,
+                processingTimeSeconds = processingTimeSeconds
             )
             repository.insert(record)
         }
@@ -123,6 +156,9 @@ class HiveViewModel(application: Application) : AndroidViewModel(application) {
             }
         } catch (e: Exception) { null }
     }
+
+    private fun elapsedSecondsSince(startTimeMillis: Long): Double =
+        (SystemClock.elapsedRealtime() - startTimeMillis) / 1000.0
 
     private fun Bitmap.cropForAnalysis(crop: ImageCrop): Bitmap {
         val leftFraction = crop.left.coerceIn(0f, 0.99f)

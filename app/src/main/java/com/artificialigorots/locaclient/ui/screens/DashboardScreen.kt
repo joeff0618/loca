@@ -231,6 +231,11 @@ private fun LatestScanCard(latestScan: ScanRecord?) {
                             text = formatTimestamp(latestScan.timestamp),
                             color = Color.Gray
                         )
+                        Text(
+                            text = "Processed in ${formatProcessingSeconds(latestScan.processingTimeSeconds)} seconds",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.Gray
+                        )
                     }
                     Text(
                         text = "${summary.totalCells} cells",
@@ -284,6 +289,14 @@ private fun HistoryRow(scan: ScanRecord, onClick: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Processed in ${formatProcessingSeconds(scan.processingTimeSeconds)} seconds",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.Gray,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             Spacer(modifier = Modifier.width(10.dp))
             StatusDot(summary.healthStatus)
@@ -332,3 +345,6 @@ private fun statusColor(status: String): Color =
 
 private fun formatTimestamp(timestamp: Long): String =
     SimpleDateFormat("MMM d, yyyy h:mm a", Locale.getDefault()).format(Date(timestamp))
+
+private fun formatProcessingSeconds(seconds: Double): String =
+    String.format(Locale.getDefault(), "%.2f", seconds)
