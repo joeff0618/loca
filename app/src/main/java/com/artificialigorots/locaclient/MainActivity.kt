@@ -75,7 +75,7 @@ fun AppScaffold(viewModel: HiveViewModel = viewModel()) {
                 ResultScreen(innerPadding = innerPadding, viewModel = viewModel)
             }
             composable("recommendations") {
-                RecommendationsScreen(innerPadding = innerPadding)
+                RecommendationsScreen(innerPadding = innerPadding, viewModel = viewModel)
             }
         }
     }
