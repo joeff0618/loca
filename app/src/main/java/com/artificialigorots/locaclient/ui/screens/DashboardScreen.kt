@@ -20,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -50,7 +49,6 @@ import java.util.Locale
 fun DashboardScreen(
     innerPadding: PaddingValues,
     viewModel: HiveViewModel,
-    onRecommendationsClick: () -> Unit,
     onResultsClick: () -> Unit
 ) {
     val scanHistory by viewModel.scanHistory.collectAsState()
@@ -98,67 +96,30 @@ fun DashboardScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(72.dp)
+                .clickable {
+                    if (latestScan != null) {
+                        viewModel.selectScan(latestScan)
+                    } else {
+                        viewModel.clearSelectedScan()
+                    }
+                    onResultsClick()
+                },
+            shape = RoundedCornerShape(12.dp)
         ) {
-            Card(
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .height(72.dp)
-                    .clickable {
-                        if (latestScan != null) {
-                            viewModel.selectScan(latestScan)
-                        } else {
-                            viewModel.clearSelectedScan()
-                        }
-                        onResultsClick()
-                    },
-                shape = RoundedCornerShape(12.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(Icons.Default.Assessment, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Detailed report", maxLines = 2)
-                }
-            }
-
-            Card(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(72.dp)
-                    .clickable { onRecommendationsClick() },
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        Icons.Default.Lightbulb,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Recommendations",
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2
-                    )
-                }
+                Icon(Icons.Default.Assessment, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Detailed report", maxLines = 2)
             }
         }
 

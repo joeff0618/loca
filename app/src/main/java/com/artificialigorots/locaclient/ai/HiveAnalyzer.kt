@@ -48,8 +48,8 @@ data class ScanSummary(
             totalCells == 0 -> "No cells detected"
             otherCount >= broodCells -> "Needs review"
             broodRatio >= 0.75f && cappedCount >= eggsCount -> "Healthy"
-            broodRatio >= 0.50f -> "Monitor"
-            else -> "Needs attention"
+            broodRatio >= 0.20f -> "Monitor"
+            else -> "Needs attention: Spotty Brood"
         }
 
     val healthReason: String
@@ -79,7 +79,7 @@ private const val DEBUG_COMPARE_PIPELINES = true
 private const val BOX_CHANNEL_COUNT = 4
 private const val EXPECTED_YOLO_CHANNEL_COUNT = BOX_CHANNEL_COUNT + 4
 private const val EXPECTED_YOLO_640_CANDIDATE_COUNT = 8400
-private const val STRICT_CONFIDENCE_THRESHOLD = 0.05f
+private const val STRICT_CONFIDENCE_THRESHOLD = 0.04f
 private const val HIGH_CONFIDENCE_THRESHOLD = 0.50f
 private const val TILE_SIZE = 640
 private const val TILE_OVERLAP = 128
@@ -1762,18 +1762,27 @@ private fun saveDebugDetectionOverlay(
         val canvas = Canvas(overlay)
         val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = maxOf(2f, source.width / 800f)
+            strokeWidth = maxOf(1.5f, source.width / 1200f)
         }
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = Color.WHITE
-            textSize = maxOf(24f, source.width / 42f)
+            textSize = maxOf(12f, source.width / 72f)
         }
         val textBackgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
         }
 
         detections.sortedByDescending { it.confidence }.forEach { detection ->
+            if (
+                !detection.cx.isFinite() ||
+                !detection.cy.isFinite() ||
+                !detection.w.isFinite() ||
+                !detection.h.isFinite()
+            ) {
+                return@forEach
+            }
+
             val left = (detection.cx - detection.w / 2f).coerceIn(0f, source.width.toFloat())
             val top = (detection.cy - detection.h / 2f).coerceIn(0f, source.height.toFloat())
             val right = (detection.cx + detection.w / 2f).coerceIn(0f, source.width.toFloat())
@@ -1782,13 +1791,13 @@ private fun saveDebugDetectionOverlay(
 
             val classColor = OVERLAY_COLORS.getOrElse(detection.classId) { Color.WHITE }
             val label = OVERLAY_LABELS.getOrElse(detection.classId) { "unknown" }
-            val labelText = "$label ${String.format(Locale.US, "%.2f", detection.confidence)}"
+            val labelText = "$label ${String.format(Locale.US, "%.1f", detection.confidence)}"
 
             boxPaint.color = classColor
             textBackgroundPaint.color = classColor
             canvas.drawRect(left, top, right, bottom, boxPaint)
 
-            val textPadding = 6f
+            val textPadding = 3f
             val textWidth = textPaint.measureText(labelText)
             val textHeight = textPaint.textSize
             val labelLeft = left
